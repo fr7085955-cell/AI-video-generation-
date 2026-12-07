@@ -1,87 +1,197 @@
-"""Rule-based original draft generation and scene breakdown utilities.
+"""Rule-based story drafting, script writing, and scene planning.
 
-This module does not call an LLM. Generated text is a configurable template draft,
-not a claim of model-generated or fact-checked content.
+This module deliberately has no external AI dependency. It builds editable drafts
+from a user's brief; it does not claim to call an LLM or generate media.
 """
 from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
+from typing import Any
+
+MAX_IDEA_LENGTH = 1200
+LANGUAGES = {"English", "Urdu"}
 
 
-def _clean(value: str, limit: int = 1200) -> str:
-    value = re.sub(r"\s+", " ", str(value or "")).strip()
-    if not value:
-        raise ValueError("This field is required.")
-    if len(value) > limit:
-        raise ValueError(f"Input must be {limit} characters or fewer.")
-    return value
+def _clean(value: Any, label: str = "This field", limit: int = MAX_IDEA_LENGTH, required: bool = True) -> str:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    if required and not text:
+        raise ValueError(f"{label} is required.")
+    if len(text) > limit:
+        raise ValueError(f"{label} must be {limit} characters or fewer.")
+    return text
 
 
-def build_story(idea: str, category: str, language: str, audience: str, tone: str, characters: str = "", moral: str = "", duration_minutes: int = 3) -> str:
-    idea = _clean(idea)
-    if duration_minutes < 1 or duration_minutes > 30:
+def _language(language: str) -> str:
+    if language not in LANGUAGES:
+        raise ValueError("Language must be English or Urdu.")
+    return language
+
+
+def _story_title(idea: str, language: str) -> str:
+    words = re.findall(r"[\w'-]+", idea, flags=re.UNICODE)
+    title = " ".join(words[:7]).strip(" .!?،")
+    if language == "Urdu":
+        return f"{title} — ایک یادگار کہانی" if title else "ایک یادگار کہانی"
+    return title.title() if title else "A Story to Remember"
+
+
+def generate_story(
+    idea: str, category: str = "Adventure", language: str = "English",
+    audience: str = "Kids and family", tone: str = "Warm and hopeful",
+    characters: str = "", moral: str = "", duration_minutes: int = 3,
+    character_appearance: str = "",
+) -> dict[str, Any]:
+    """Create a structured, editable story draft without network/API access."""
+    idea = _clean(idea, "Story premise", MAX_IDEA_LENGTH)
+    language = _language(language)
+    category = _clean(category, "Category", 80)
+    audience = _clean(audience, "Audience", 80)
+    tone = _clean(tone, "Tone", 80)
+    if not isinstance(duration_minutes, int) or not 1 <= duration_minutes <= 30:
         raise ValueError("Duration must be between 1 and 30 minutes.")
-    character = re.sub(r"\s+", " ", characters).strip() or ("the main character" if language == "English" else "مرکزی کردار")
-    lesson = re.sub(r"\s+", " ", moral).strip()
+    lead = _clean(characters, "Character name", 100, required=False) or ("the young hero" if language == "English" else "نوجوان ہیرو")
+    appearance = _clean(character_appearance, "Character appearance", 500, required=False)
+    lesson = _clean(moral, "Moral lesson", 300, required=False)
     if language == "Urdu":
-        parts = [f"### کہانی کا خاکہ — {category}\n**سامعین:** {audience} · **انداز:** {tone} · **دورانیہ:** تقریباً {duration_minutes} منٹ",
-                 f"**بنیادی خیال:** {idea}", f"**کردار:** {character}",
-                 f"**آغاز:** {character} کی معمول کی دنیا میں ایک غیر متوقع سوال یا واقعہ سامنے آتا ہے: {idea}",
-                 f"**مسئلہ:** مقصد حاصل کرنے کی کوشش میں ایک رکاوٹ پیدا ہوتی ہے۔ کردار کو پہلے سے مختلف راستہ چننا پڑتا ہے۔",
-                 f"**کوشش اور دریافت:** پہلی کوشش مکمل کامیاب نہیں ہوتی، لیکن ایک نئی بات سامنے آتی ہے جو مسئلے کو سمجھنے میں مدد دیتی ہے۔",
-                 f"**عروج:** اہم لمحے میں {character} ہمت اور سمجھ داری سے فیصلہ کرتا/کرتی ہے۔",
-                 f"**اختتام:** مسئلہ حل ہوتا ہے اور کردار کے تجربے سے تبدیلی ظاہر ہوتی ہے۔{(' سبق: ' + lesson) if lesson else ''}",
-                 "**اصل تخلیق کا نوٹ:** یہ آپ کے دیے گئے خیال سے بنایا گیا نیا خاکہ ہے؛ اشاعت سے پہلے اسے اپنی آواز اور تفصیلات سے بہتر بنائیں۔"]
+        beats = [
+            ("Opening hook", f"اس رات جب {idea}، ایک ایسی آواز سنائی دی جس کا کوئی جواب نہیں تھا۔ کیا {lead} ہمت کرکے راز کھول پائے گا/گی؟"),
+            ("Introduction", f"{lead} ایک مہربان اور پُرجوش کردار ہے۔ {category} کی اس دنیا میں اس کی سب سے بڑی خواہش یہ ہے کہ وہ کسی کے کام آئے۔"),
+            ("Main conflict", f"مگر ایک اچانک مشکل {lead} کے راستے میں آ کھڑی ہوئی: {idea}۔ وقت کم تھا اور آسان راستہ ناکام ہو چکا تھا۔"),
+            ("Suspense", f"ہر قدم کے ساتھ راز گہرا ہوتا گیا۔ {lead} کو ایک ایسی نشانی ملی جس نے پہلے سے معلوم باتوں پر سوال اٹھا دیا۔"),
+            ("Unexpected twist", f"تب {lead} کو معلوم ہوا کہ جسے وہ رکاوٹ سمجھ رہا/رہی تھا، وہ دراصل مدد کا منتظر تھا۔ اصل مسئلہ بالکل مختلف تھا۔"),
+            ("Climax", f"سب سے نازک لمحے میں {lead} نے خوف کے بجائے سمجھ داری اور ہمدردی سے کام لیا۔ ایک چھوٹا سا فیصلہ سب کچھ بدل سکتا تھا۔"),
+            ("Emotional ending", f"جب خاموشی چھٹی تو سب محفوظ تھے۔ {lead} نے جانا کہ بہادری صرف خطرے کا سامنا کرنا نہیں، بلکہ دوسروں کو سمجھنا بھی ہے۔"),
+            ("Moral lesson", lesson or "سبق: ہمدردی، سچائی اور مل کر کام کرنا مشکل سے مشکل مسئلے کا راستہ دکھا سکتا ہے۔"),
+        ]
+        title = _story_title(idea, language)
     else:
-        parts = [f"### Story outline — {category}\n**Audience:** {audience} · **Tone:** {tone} · **Target length:** about {duration_minutes} minutes",
-                 f"**Premise:** {idea}", f"**Lead character:** {character}",
-                 f"**Opening hook:** What if {idea[0].lower() + idea[1:] if len(idea) > 1 else idea}? {character} is about to discover that the first answer is not the whole story.",
-                 f"**Setup:** Introduce {character}, what matters to them, and the world in which the idea unfolds.",
-                 "**Rising tension:** A setback complicates the goal. The easy solution fails, forcing a more thoughtful second attempt.",
-                 "**Discovery:** A new clue or perspective changes how the central problem is understood.",
-                 f"**Climax:** {character} makes a consequential choice, faces the biggest obstacle, and acts on what they have learned.",
-                 f"**Resolution:** Show the outcome and a satisfying emotional change.{(' Lesson: ' + lesson) if lesson else ''}",
-                 "**Originality note:** This is a structured draft based on your input, not a model-generated or fact-checked story. Add specific details and review it before publishing."]
-    return "\n\n".join(parts)
+        beats = [
+            ("Opening hook", f"At the exact moment {idea[0].lower() + idea[1:] if len(idea) > 1 else idea}, {lead} heard a second sound coming from somewhere it could not possibly be. Would {lead} follow it?"),
+            ("Introduction", f"Meet {lead}: curious, kind-hearted, and never very good at walking away from a mystery. In this {category.lower()} story, helping others matters more than being right."),
+            ("Main conflict", f"Then the trouble arrived: {idea}. The clock was ticking, the obvious solution failed, and everyone expected {lead} to give up."),
+            ("Suspense", f"A trail of small clues led {lead} somewhere unexpected. Just as the answer seemed clear, one detail did not fit. Someone was hiding the truth—but why?"),
+            ("Unexpected twist", f"The frightening figure was not the cause of the trouble at all. It had been trying to help, and the real danger was the problem nobody had stopped to understand."),
+            ("Climax", f"With no time for another plan, {lead} chose compassion over blame. One brave, thoughtful action gave everyone a chance to work together."),
+            ("Emotional ending", f"When the danger passed, the silence felt different. {lead} had not just solved a mystery; {lead} had learned to listen before judging, and the others were no longer alone."),
+            ("Moral lesson", lesson or "Moral: Kindness and careful listening can reveal a solution that fear and blame hide."),
+        ]
+        title = _story_title(idea, language)
+    return {
+        "title": title, "language": language, "category": category,
+        "audience": audience, "tone": tone, "duration_minutes": duration_minutes,
+        "premise": idea, "lead_character": lead, "character_appearance": appearance,
+        "beats": [{"heading": heading, "text": text} for heading, text in beats],
+        "story_text": "\n\n".join(f"## {heading}\n{text}" for heading, text in beats),
+        "generation_note": "Locally composed editable draft; no AI model or external provider was called.",
+    }
 
 
-def write_script(story: str, language: str, duration_minutes: int) -> str:
-    story = _clean(story, 20000)
+def build_story(idea: str, category: str, language: str, audience: str, tone: str,
+                characters: str = "", moral: str = "", duration_minutes: int = 3) -> str:
+    """Backward-compatible string-returning story helper."""
+    return generate_story(idea, category, language, audience, tone, characters, moral, duration_minutes)["story_text"]
+
+
+def write_script(story: str | dict, language: str, duration_minutes: int,
+                 characters: str = "", character_appearance: str = "") -> str:
+    """Turn a story draft into a voiceover-ready script with dialogue cues."""
+    language = _language(language)
+    if not isinstance(duration_minutes, int) or not 1 <= duration_minutes <= 30:
+        raise ValueError("Duration must be between 1 and 30 minutes.")
+    if isinstance(story, dict):
+        beats = story.get("beats", [])
+        lead = _clean(characters or story.get("lead_character", ""), "Character name", 100, required=False)
+        appearance = _clean(character_appearance or story.get("character_appearance", ""), "Character appearance", 500, required=False)
+        title = story.get("title", "Story script")
+    else:
+        text = _clean(story, "Story", 20000)
+        beats = [{"heading": "Story", "text": text}]
+        lead = _clean(characters, "Character name", 100, required=False) or ("the young hero" if language == "English" else "نوجوان ہیرو")
+        appearance = _clean(character_appearance, "Character appearance", 500, required=False)
+        title = "Story script"
+    if not beats:
+        raise ValueError("The story needs at least one story beat before a script can be written.")
     if language == "Urdu":
-        return (f"[ابتدائی ہُک]\nکیا آپ نے کبھی سوچا ہے کہ ایک چھوٹا سا فیصلہ پوری کہانی بدل سکتا ہے؟ آج کی کہانی میں ہم دیکھیں گے۔\n\n"
-                f"[تعارف]\n{story}\n\n[مرکزی کہانی]\nاس خیال کو منظر بہ منظر آگے بڑھائیں۔ ہر موڑ پر کردار کے مقصد، رکاوٹ اور احساس کو واضح رکھیں۔\n\n"
-                f"[عروج اور اختتام]\nجب سب سے مشکل لمحہ آئے، کردار کا فیصلہ دکھائیں اور اس کے نتیجے کو مکمل کریں۔\n\n[دعوتِ عمل]\nاگر یہ کہانی آپ کو پسند آئی تو ویڈیو کو پسند کریں، چینل سبسکرائب کریں، اور تبصرے میں بتائیں کہ آپ نے کیا سیکھا۔\n\n[پروڈکشن نوٹ: یہ قابلِ تدوین اسکرپٹ ٹیمپلیٹ ہے؛ دورانیہ تقریباً {duration_minutes} منٹ کے مطابق اپنی رفتار سے ایڈٹ کریں۔]")
-    return (f"[OPENING HOOK — first 5–10 seconds]\nWhat if one small decision could change everything? Stay with us to find out.\n\n"
-            f"[INTRODUCTION]\nWelcome back. Today, we're exploring a story about a goal, an unexpected obstacle, and the choice that changes the outcome.\n\n"
-            f"[MAIN STORY — develop at a natural pace]\n{story}\n\n[EMOTIONAL BEAT]\nPause on what the character could lose. Let the audience understand why this moment matters before revealing the next step.\n\n"
-            f"[CLIMAX AND RESOLUTION]\nBring the central challenge to its turning point, show the character's decision, and give the ending room to land.\n\n"
-            f"[CALL TO ACTION]\nIf you enjoyed this story, like the video, subscribe for more, and share your takeaway in the comments.\n\n[EDITING NOTE: Template draft; adapt pacing and detail to approximately {duration_minutes} minutes and fact-check any factual claims.] ")
+        lines = [f"عنوان: {title}", "", "[وائس اوور ہدایت: گرم، واضح اور بچوں کے لیے موزوں آواز؛ جذباتی وقفوں کا خیال رکھیں۔]", "",
+                 "[نریٹر — پُراسرار، دھیمی آواز]", "کیا ایک چھوٹا سا فیصلہ پوری کہانی بدل سکتا ہے؟ آج {0} ایک ایسے راز کے پیچھے چل پڑا/پڑی جس کا جواب کسی کے پاس نہیں تھا۔".format(lead), ""]
+        for index, beat in enumerate(beats):
+            heading, text = beat.get("heading", "کہانی"), beat.get("text", "")
+            lines.extend([f"[منظر {index + 1} — {heading}]", f"[نریٹر — {('جوش اور تجسس' if index < 3 else 'دبے ہوئے سسپنس' if index < 5 else 'پُرامید اور جذباتی')} کے ساتھ]", text])
+            if index == 2:
+                lines.extend(["[کردار — حیرت سے، دھیمی آواز]", "یہ نشان یہاں کیسے پہنچا؟ مجھے حقیقت جاننی ہوگی۔"])
+            elif index == 4:
+                lines.extend(["[کردار — نرم اور ہمدرد لہجے میں]", "میں تمہاری مدد کرنا چاہتا/چاہتی ہوں۔ ہم مل کر یہ مشکل حل کریں گے۔"])
+            lines.append("[وقفہ: 1 سیکنڈ؛ اگلے منظر میں نرم صوتی تبدیلی]")
+        lines.extend(["[اختتامی نریٹر — پُرسکون اور گرم جوش]", "اور یوں ایک مشکل نے سب کو ایک دوسرے کے قریب کر دیا۔", "[پس منظر کی آواز: ہلکی، پُرامید موسیقی؛ صرف مجاز آڈیو استعمال کریں۔]", "[مدت: تقریباً {} منٹ؛ رفتار کے مطابق ترمیم کریں۔]".format(duration_minutes)])
+    else:
+        lines = [f"TITLE: {title}", "", "[VOICEOVER DIRECTION: Warm, clear, child-appropriate delivery. Leave room for reactions and emotion.]", "",
+                 "[NARRATOR — intimate, curious; a short pause]", f"What if one small choice could change everything? {lead} was about to discover that the biggest mystery was not the one everyone feared.", ""]
+        for index, beat in enumerate(beats):
+            heading, text = beat.get("heading", "Story"), beat.get("text", "")
+            emotion = "bright and curious" if index < 2 else "quiet, building suspense" if index < 5 else "hopeful and heartfelt"
+            lines.extend([f"[SCENE {index + 1} — {heading.upper()}]", f"[NARRATOR — {emotion}]", text])
+            if index == 2:
+                lines.extend(["[CHARACTER — whispering, concerned]", "That clue doesn't belong here. Someone needs our help."])
+            elif index == 4:
+                lines.extend(["[CHARACTER — gentle, reassuring]", "You don't have to face this alone. Let's solve it together."])
+            lines.append("[TRANSITION: Hold for one beat, then a soft dissolve; let the suspense breathe.]")
+        lines.extend(["[NARRATOR — soft, warm landing]", "And from that day on, they remembered to listen before they judged.", "[SOUND: Gentle, licensed-or-original hopeful music; fade out under the final line.]", f"[TARGET RUNTIME: approximately {duration_minutes} minutes; adjust reading pace and pauses.] "])
+    return "\n".join(lines).strip() + "\n"
 
 
-def split_into_scenes(script: str, scene_count: int, visual_style: str, aspect_ratio: str, language: str = "English") -> list[dict]:
-    script = _clean(script, 50000)
-    if not 3 <= scene_count <= 30:
+def split_into_scenes(script: str, scene_count: int, visual_style: str, aspect_ratio: str,
+                      language: str = "English", duration_minutes: int = 3,
+                      character_name: str = "", character_appearance: str = "") -> list[dict]:
+    script = _clean(script, "Script", 50000)
+    language = _language(language)
+    if not isinstance(scene_count, int) or not 3 <= scene_count <= 30:
         raise ValueError("Scene count must be between 3 and 30.")
-    sentences = [x.strip() for x in re.split(r"(?<=[.!?؟])\s+|\n+", script) if x.strip()]
-    if not sentences:
-        sentences = [script]
+    if not isinstance(duration_minutes, int) or not 1 <= duration_minutes <= 30:
+        raise ValueError("Duration must be between 1 and 30 minutes.")
+    visual_style = _clean(visual_style, "Visual style", 100)
+    aspect_ratio = _clean(aspect_ratio, "Aspect ratio", 30)
+    character_name = _clean(character_name, "Character name", 100, required=False) or ("the young hero" if language == "English" else "نوجوان ہیرو")
+    character_appearance = _clean(character_appearance, "Character appearance", 500, required=False) or "Use one approved character reference; keep face, proportions, outfit, and colors unchanged."
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", script) if part.strip()]
     chunks = [[] for _ in range(scene_count)]
-    for i, sentence in enumerate(sentences):
-        chunks[min(i * scene_count // len(sentences), scene_count - 1)].append(sentence)
-    duration = max(1, round(180 / scene_count))
+    for index, paragraph in enumerate(paragraphs):
+        chunks[min(index * scene_count // max(1, len(paragraphs)), scene_count - 1)].append(paragraph)
+    duration = max(1, round(duration_minutes * 60 / scene_count))
+    labels_en = ["Opening hook", "Meet the hero", "The challenge", "First clue", "Rising suspense", "The twist", "The brave choice", "Climax", "Emotional resolution", "Moral"]
+    labels_ur = ["دلچسپ آغاز", "ہیرو سے ملاقات", "مسئلہ", "پہلا سراغ", "بڑھتا سسپنس", "حیران کن موڑ", "بہادر فیصلہ", "عروج", "جذباتی اختتام", "سبق"]
     scenes = []
     for i, chunk in enumerate(chunks):
-        narration = " ".join(chunk).strip() or "Visual transition; carry the story forward with a clear action."
-        short = narration[:180] + ("…" if len(narration) > 180 else "")
-        title = ["Opening hook", "Introduce the world", "The challenge", "First attempt", "A new clue", "Rising stakes", "Important choice", "Climax", "Resolution", "Closing" ][i] if i < 10 else f"Story beat {i+1}"
-        scenes.append({"number": i+1, "title": title, "duration_seconds": duration, "visual_description": f"{visual_style} composition illustrating: {short}", "character_actions": "Show the character's intention and a readable reaction; keep design consistent.", "camera_angle": "Medium shot, moving to a close-up for emotional emphasis.", "camera_movement": "Slow, deliberate push-in; avoid abrupt movement.", "lighting": "Motivated soft lighting; preserve consistent palette across adjacent scenes.", "background": "Establish a clear location and retain key props between connected shots.", "narration": narration, "dialogue": "Add dialogue only where it advances character or story.", "image_prompt": f"{visual_style}, {aspect_ratio}; {short}; coherent composition, consistent character appearance, no logos or embedded text.", "video_prompt": f"Animate the action implied by: {short}. {visual_style}; {aspect_ratio}; natural movement, stable character design, deliberate camera motion, preserve continuity.", "sound_effects": "Add subtle, licensed or self-created ambience appropriate to the action; do not imply an audio asset is generated.", "continuity": "Keep character face, body proportions, outfit colors, location, lighting palette, and props consistent with adjacent scenes."})
+        narration = "\n".join(chunk).strip() or ("Visual transition; continue the story without adding new plot facts." if language == "English" else "منظر کی تبدیلی؛ کہانی میں نئی غیر مصدقہ تفصیل شامل نہ کریں۔")
+        short = narration[:220] + ("…" if len(narration) > 220 else "")
+        title = (labels_ur if language == "Urdu" else labels_en)[i] if i < 10 else (f"منظر {i + 1}" if language == "Urdu" else f"Story beat {i + 1}")
+        scenes.append({
+            "number": i + 1, "title": title, "duration_seconds": duration,
+            "visual_description": f"{visual_style} composition illustrating: {short}",
+            "character_actions": f"Show {character_name} reacting to the story beat with readable, age-appropriate gestures; preserve intent and emotion.",
+            "camera_angle": "Establishing wide shot, then eye-level medium shot; use a close-up for the emotional reveal.",
+            "camera_movement": "Slow push-in during suspense, gentle pan to reveal the clue, then a steady hold on the reaction.",
+            "lighting": "Soft cinematic key light, gentle fill, and a consistent warm palette; shift cooler only for suspense beats.",
+            "background": "Whimsical, uncluttered storybook environment; preserve location landmarks and prop placement across connected scenes.",
+            "narration": narration,
+            "dialogue": "Use the character dialogue from the script; leave a clean pause for the voice performance.",
+            "image_prompt": f"{visual_style}, polished cinematic 3D cartoon, {aspect_ratio}. {short} Character: {character_name}; appearance reference: {character_appearance}. Expressive child-friendly faces, coherent composition, consistent design, no lettering, no logos.",
+            "video_prompt": f"Animate this scene: {short} {character_name} moves naturally and expresses the emotion through face and body language. {visual_style}, {aspect_ratio}; slow camera push/pan, clear staging, gentle dissolve from previous scene, maintain the exact character appearance reference: {character_appearance}.",
+            "transition": "Gentle dissolve; use a brief hold before the next reveal.",
+            "sound_effects": "Optional soft ambience and original/licensed effects; no sound asset is generated by this planner.",
+            "continuity": f"Keep {character_name}'s face, age, body proportions, outfit, colors, and accessories consistent with this character reference: {character_appearance}",
+        })
     return scenes
 
 
 def build_production_plan(idea, language, audience, duration_minutes, scene_count, visual_style, aspect_ratio):
     """Backwards-compatible entry point for the original starter app."""
-    story = build_story(idea, "Adventure", language, audience, "Warm and hopeful", duration_minutes=duration_minutes)
-    script = write_script(story, language, duration_minutes)
-    scenes = split_into_scenes(script, scene_count, visual_style, aspect_ratio, language)
-    return {"project": "AI Creator Studio — Production Plan", "created_at_utc": datetime.now(timezone.utc).isoformat(), "story_brief": {"idea": idea, "language": language, "target_audience": audience, "duration_minutes": duration_minutes, "scene_count": scene_count, "visual_style": visual_style, "aspect_ratio": aspect_ratio, "logline": idea, "structure": "Hook → Setup → Challenge → Discovery → Climax → Resolution"}, "character_reference": {"status": "Define and approve before media production", "template": "Name; age; appearance; fixed outfit/colors; personality; voice; reference image"}, "story": story, "script": script, "scenes": scenes, "checklist": ["Review originality and audience suitability", "Check narrative and visual continuity", "Use only authorized media assets", "Proofread narration and subtitles"], "limitations": ["No external generative AI providers are connected", "No media generation or video rendering is included"]}
+    story_data = generate_story(idea, "Adventure", language, audience, "Warm and hopeful", duration_minutes=duration_minutes)
+    script = write_script(story_data, language, duration_minutes)
+    scenes = split_into_scenes(script, scene_count, visual_style, aspect_ratio, language, duration_minutes, story_data["lead_character"])
+    return {"project": "AI Creator Studio — Production Plan", "created_at_utc": datetime.now(timezone.utc).isoformat(),
+            "story_brief": {"idea": idea, "language": language, "target_audience": audience, "duration_minutes": duration_minutes, "scene_count": scene_count, "visual_style": visual_style, "aspect_ratio": aspect_ratio, "logline": idea, "structure": "Hook → Setup → Challenge → Discovery → Climax → Resolution"},
+            "character_reference": {"status": "Define and approve before media production", "template": "Name; age; appearance; fixed outfit/colors; personality; voice; reference image"},
+            "story": story_data["story_text"], "story_data": story_data, "script": script, "scenes": scenes,
+            "checklist": ["Review originality and audience suitability", "Check narrative and visual continuity", "Use only authorized media assets", "Proofread narration and subtitles"],
+            "limitations": ["No external generative AI providers are connected", "No media generation or video rendering is included"]}
