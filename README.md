@@ -1,73 +1,47 @@
-# AI Creator Studio
+# AI Creator Studio — media production integrations
 
-A mobile-friendly Streamlit workspace for **Moral Stories Kids** to plan Urdu and English children's story videos. Existing research, story, scene-planning, character-bible, project save/restore, and export workflows remain available.
+## Repository inspection and current boundary
 
-## Real provider integrations
+The existing Streamlit app already has dashboard, research, Urdu/English story/script drafting, character bible, scene prompt planning, local JSON persistence, and project exports. Its prior media functions were prompts only; image/video/audio generation, subtitles, rendering, thumbnails, and YouTube OAuth upload were missing. The existing app entry point and workflows remain in place. New media modules are isolated and can be consumed from Streamlit without exposing keys in browser code.
 
-### LLM story generation (optional)
+## Real integrations added
 
-A server-side OpenAI-compatible Chat Completions adapter is included for story drafting. No SDK or paid key is required to run the app: without configuration it uses the local deterministic template fallback, explicitly labeled as offline. When configured, generation sends the story brief to the provider and labels the returned draft with the model used. Provider outages fall back with an explicit notice; never treat fallback output as AI-generated.
+- **Images:** OpenAI Images API adapter returns actual provider image bytes to a local media path. Includes prompt, dimensions and quality validation. Provider cost varies; check current account pricing before each paid generation.
+- **Video:** Replicate async Predictions adapter starts jobs and retrieves status by prediction ID. Set an available video model slug on the server. Provider outputs/costs vary by model; the adapter limits requested duration to 1–10 seconds and does not claim a clip exists until the provider returns it.
+- **Speech:** OpenAI Speech endpoint creates actual MP3 speech. Text length, voice and speed are bounded. Voice cloning is not supported.
+- **Subtitles:** OpenAI audio transcription returns timed segments where supported; `to_srt`/`write_srt` export SRT. Subtitle editing is via project data/manual editing; transcription alone cannot guarantee perfect Urdu timing/recognition.
+- **Sound:** FFmpeg can generate simple original procedural sine-tone beds/effects locally. This is not AI-composed music, orchestration, or a sound-effects library. It is an optional low-complexity placeholder production asset.
+- **Rendering:** FFmpeg renders supplied still images into real landscape, portrait, or square MP4, optionally muxing a supplied audio track and SRT captions. This is a slideshow/assembly renderer with hard cuts, not an animation or nonlinear editor. It requires external FFmpeg and its codecs (including libx264); the binary is not installed by pip.
+- **Thumbnail:** Pillow creates a 1280x720 thumbnail using a real user/provider image and title text. It never substitutes a fake generated preview.
+- **YouTube:** OAuth upload uses the official YouTube Data API client and resumable upload, private/unlisted/public selection, optional thumbnail, server-held OAuth client/token files, and a mandatory `user_confirmed=True` guard. OAuth browser flow may require a local/user-controlled deployment. Upload is not wired to run automatically.
 
-Configure secrets as host environment variables (or in Streamlit secrets, exported to process environment by your deployment):
+## Provider configuration and costs
 
-```bash
-AI_PROVIDER=openai_compatible
-OPENAI_API_KEY=your-server-side-secret
-OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_MODEL=gpt-4o-mini
-```
+Set secrets only in server environment or the host's secret store, never in the browser or Git. `.env.example` lists supported names. OpenAI key enables whichever OpenAI adapters/model access your account permits. Replicate needs `REPLICATE_API_TOKEN` and `REPLICATE_VIDEO_MODEL` as `owner/model`. Google OAuth requires `YOUTUBE_CLIENT_SECRETS_FILE` (downloaded OAuth client JSON) and `YOUTUBE_TOKEN_FILE` (private writable path). YouTube chart research uses `YOUTUBE_DATA_API_KEY` separately.
 
-Compatible providers may use their documented HTTPS base URL. Remote plain HTTP is rejected to avoid sending credentials in cleartext. The API key is never included in the UI or exports. LLM calls can incur provider charges. Confirm provider pricing, quotas, data-retention terms, and child-data requirements before enabling it. This adapter does not provide a reliable cost estimate.
+There is no reliable universal cost estimate: prices, account eligibility, model availability, and quotas change. Each paid generation/upload should be initiated explicitly by a user. Verify provider console pricing and quotas before use. Local subtitle formatting, thumbnail composition, and FFmpeg rendering do not invoke paid APIs; compute/storage/network still have costs.
 
-### Optional YouTube chart results
-
-Enable YouTube Data API v3 and set `YOUTUBE_DATA_API_KEY` in server secrets. Returned popular chart items are real API data, not predictions. Without a configured key, only clearly labeled brainstorming prompts are shown.
-
-## Current features
-
-- Dashboard metrics, production progress, recent projects, workflow quick actions, and settings.
-- Kids moral story research ideas and heuristic keyword phrases. Search volume, difficulty, competitor ranks, and audience interest are **unavailable** without an analytics provider; no metrics are invented.
-- English/Urdu story drafts with hook, setup, conflict, suspense, twist, climax, emotional ending, and moral. Configured LLM generation with honest offline fallback.
-- Scriptwriting, character references, and per-scene camera, lighting, image/video prompt and continuity planning.
-- Local JSON save/restore and complete TXT/JSON downloads.
-
-## Not integrated (shown honestly as unavailable)
-
-No image generation, text/image-to-video provider, TTS/audio generation, speech transcription, synchronized subtitles, FFmpeg timeline/render pipeline, YouTube OAuth/upload, thumbnail image generation, or competitor/keyword analytics provider is connected. Scene image/video prompts are text only, not generated media or previews. A "completed" project status is user workflow metadata, not evidence that a video was rendered or uploaded. Voice cloning is not included; any future integration must require explicit consent.
-
-These provider-dependent systems are separate integrations with distinct API credentials, cost/consent/security requirements, asynchronous job state, and deployment needs. No paid provider is represented as available until actually configured and tested.
-
-## Run locally
-
-Requires Python 3.10+ (Python 3.11 recommended).
+Install and run:
 
 ```bash
-python -m venv .venv
-# macOS/Linux
-source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+# Install FFmpeg separately and ensure `ffmpeg` is on PATH for audio/rendering.
 streamlit run app.py
 ```
 
-Run automated tests:
+Run tests without provider credentials or paid calls:
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## Deploy (Streamlit Community Cloud)
+## Still not complete / not wired into the main app
 
-1. Push the feature branch to GitHub and create an app from it; choose `app.py`.
-2. Add optional provider settings only in the deployment secret manager. Never commit `.env` or API keys.
-3. Install dependencies from `requirements.txt` and deploy.
-4. Use TXT/JSON exports for backups because the host filesystem may be ephemeral; configure `CREATOR_STUDIO_DATA_DIR` to persistent storage if available.
-5. Test Urdu text rendering and the responsive layout on the target mobile device.
+The adapters are functional at module level and covered with mocked tests, but a full guided UI for provider configuration, job polling/retry, scene-by-scene image/video actions, TTS/subtitle editing, render timeline, cost approvals, and OAuth upload confirmation has not yet been integrated into the existing Streamlit screens. Replicate model input/output schemas vary and must be checked for the chosen configured model. No real external credentials were available in this environment, so live provider calls, OAuth consent, uploads, and end-to-end rendering with real assets were not verified. There is no background job queue or multi-user secure token vault. These limitations are intentional and should not be represented as finished end-to-end production automation.
 
-## Security and responsible use
+## Security
 
-- LLM/API calls are made server-side. Restrict key permissions and rotate exposed keys immediately.
-- LLM providers can retain prompts; do not send private or identifiable children's data. Review provider data policies.
-- Keep imported project JSON and exports free of sensitive personal information.
-- Review story quality, child-appropriate content, language, licenses, and factual claims before publication.
-- Future voice cloning must require explicit speaker consent. Do not upload without a clear user confirmation step.
+- Keep API keys and OAuth files outside the repository. Restrict filesystem permissions and rotate any exposed credentials.
+- Avoid sending identifiable child data to providers; review data-retention and regional-processing terms.
+- Review media licensing and provider usage policies. YouTube upload requires deliberate user confirmation.
+- Use private storage for generated assets and backups. Never serve arbitrary remote URLs or trust imported project paths without validation.
